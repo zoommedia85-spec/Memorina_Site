@@ -59,7 +59,11 @@
       method: 'POST', headers, body: JSON.stringify(body || {})
     });
     const data = await res.json().catch(() => null);
-    if (!res.ok) throw new Error((data && data.message) || 'request_failed');
+    if (!res.ok) {
+      const err = new Error((data && data.message) || 'request_failed');
+      err.code = data && data.code;
+      throw err;
+    }
     return data;
   }
 
@@ -611,10 +615,12 @@
 
     try {
       const result = await rpc('create_order', {
-        ...values,
-        website: $('custWebsite').value,
-        expectedTotal,
-        items: lines.map((l) => ({ id: l.item.pid, size: l.item.size, qty: l.item.qty }))
+        payload: {
+          ...values,
+          website: $('custWebsite').value,
+          expectedTotal,
+          items: lines.map((l) => ({ id: l.item.pid, size: l.item.size, qty: l.item.qty }))
+        }
       });
       saveCustomer(values);
       const url = waUrl(result.message || '');
@@ -626,7 +632,8 @@
       okEl.innerHTML = `تم تسجيل طلبك${result.orderNo ? ` رقم #${esc(result.orderNo)}` : ''}. كمّل الإرسال على واتساب لو الصفحة متفتحتش: <a href="${esc(url)}" target="_blank" rel="noopener noreferrer">افتح واتساب</a>`;
     } catch (err) {
       if (popup) popup.close();
-      errorEl.textContent = ORDER_ERRORS[err.message] || 'حصلت مشكلة وإحنا بنسجل الطلب، جرّب تاني أو كلمنا على واتساب.';
+      errorEl.textContent = ORDER_ERRORS[err.message]
+        || `حصلت مشكلة وإحنا بنسجل الطلب، جرّب تاني أو كلمنا على واتساب. (${err.code || err.message})`;
       if (err.message === 'price_changed' || err.message.startsWith('invalid_')) {
         try { await loadCatalog(); syncCart(); renderCart(); } catch { /* keep current view */ }
       }
