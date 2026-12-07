@@ -1,7 +1,10 @@
 {
   "name": "memorina-site",
+  "main": "src/index.js",
   "compatibility_date": "2025-06-01",
   "assets": {
-    "directory": "./"
+    "directory": "./",
+    "binding": "ASSETS",
+    "run_worker_first": true
   }
 }

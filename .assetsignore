@@ -2,8 +2,15 @@ wrangler.jsonc
 .assetsignore
 .gitignore
 .git
+.github
+.wrangler
 node_modules
+src
+docs
+site
+*.md
+*.sql
+*.bat
 README.md
 supabase
 import
-*.bat
