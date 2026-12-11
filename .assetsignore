@@ -14,3 +14,4 @@ site
 README.md
 supabase
 import
+*.assetsignore
