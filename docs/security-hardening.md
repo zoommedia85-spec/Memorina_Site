@@ -33,3 +33,15 @@
 - `curl -I http://memorina-site.johnshoukry48.workers.dev/` لازم ترجع `301` و `Location: https://...`
 - `curl -I https://memorina-site.johnshoukry48.workers.dev/update-integrations.sql` لازم ترجع `404`
 - `curl -I https://memorina-site.johnshoukry48.workers.dev/admin` لازم يبان فيها `cache-control: no-store` و `x-robots-tag: noindex`
+
+## بوابة /admin (اتعملت في الكود)
+
+صفحة `/admin` بقت متقفلة بكلمة مرور قبل ما تتحمّل خالص، من غير أي حساب أو خدمة زيادة:
+
+- `src/admin-gate.js` بيمسك `/admin` و `/admin.html` قبل ما يوصلوا للملفات.
+- الوركر مش شايل كلمة المرور، شايف بس هاش SHA-256 معاه salt.
+- أول دخول صح بيحط كوكي `HttpOnly` لمدة 30 يوم، فمش هيتسأل كل مرة.
+- كلمة المرور محفوظة في الـ vault باسم "Memorina admin gate".
+- لتغييرها: غيّر `SALT` و `PASSWORD_HASH` في `src/admin-gate.js` (الهاش = `sha256(salt + ":" + كلمة المرور)`) وحدّث الـ vault.
+
+اللي لسه محتاج ضبط من برّه: قفل التسجيل في Supabase، وتشغيل `supabase/verify-security.sql` للتأكد من aal2 والـ rate limits.
