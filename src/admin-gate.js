@@ -5,8 +5,8 @@
 // A correct password sets a 30-day HttpOnly cookie, so the form is only shown
 // when that session expires or the password changes.
 
-const SALT = '84c09dc952cb109617ce971a40e81efe';
-const PASSWORD_HASH = 'ed7dd727dba7af7f129c433f7b4c84fd84f3cb3a0a49f09f8d641aa83fa8baf1';
+const SALT = 'd58c1c89c47f107df536a1e1505e5c04';
+const PASSWORD_HASH = '88faabb63e931c2674c7800910f809aaf548cf8489e24dec1562ca03df499763';
 
 const COOKIE_NAME = 'memorina_admin';
 const SESSION_SECONDS = 30 * 24 * 60 * 60;
