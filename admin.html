@@ -205,6 +205,7 @@ header button.btn{ background:rgba(255,255,255,.18); color:#fff; }
       <button class="tab-btn" data-tab="shipping">الشحن</button>
       <button class="tab-btn" data-tab="reviews">آراء العملاء</button>
       <button class="tab-btn" data-tab="settings">إعدادات عامة</button>
+      <button class="tab-btn" data-tab="integrations">الربط</button>
       <button class="tab-btn" data-tab="import">استيراد</button>
     </div>
 
@@ -393,6 +394,20 @@ header button.btn{ background:rgba(255,255,255,.18); color:#fff; }
       </div>
     </div>
 
+    <div class="tab-panel" id="tab-integrations">
+      <div class="card">
+        <h2>ربط الأوردرات</h2>
+        <p class="hint">كل أوردر جديد بيتبعت تلقائيًا من السيرفر للأماكن اللي تحطها هنا (من غير ما يعدّي على المتصفح). سيب الخانة فاضية لو مش عايز الربط ده.</p>
+        <p class="hint error-text" id="integrationsMissing" style="display:none;">لازم تشغّل ملف update-integrations.sql في Supabase الأول.</p>
+        <div class="form-grid" style="margin-top:12px;">
+          <div class="field full"><label>جوجل شيت: رابط الـ Web app بتاع Apps Script (بالرمز السري في آخره <span dir="ltr">?key=...</span>)</label><input id="intSheetUrl" dir="ltr" placeholder="https://script.google.com/macros/s/.../exec?key=..." autocomplete="off"></div>
+          <div class="field full"><label>نظام التيم: رابط الـ API اللي بيستقبل الأوردر</label><input id="intTeamUrl" dir="ltr" placeholder="https://..." autocomplete="off"></div>
+          <div class="field full"><label>نظام التيم: الـ Token (بيتبعت كـ Bearer)</label><input id="intTeamToken" type="password" dir="ltr" autocomplete="new-password"></div>
+        </div>
+        <div style="margin-top:14px;"><button class="btn btn-primary" type="button" data-action="integrations-save">حفظ</button></div>
+      </div>
+    </div>
+
     <div class="tab-panel" id="tab-import">
       <div class="card">
         <h2>استيراد بيانات الموقع القديم</h2>
@@ -403,6 +418,12 @@ header button.btn{ background:rgba(255,255,255,.18); color:#fff; }
         </div>
         <div style="margin-top:14px;"><button class="btn btn-primary" type="button" data-action="import-start" id="importBtn">ابدأ الاستيراد</button></div>
         <p class="hint" id="importStatus" style="margin-top:12px;"></p>
+      </div>
+      <div class="card">
+        <h2>تسريع الموقع: صور مصغّرة</h2>
+        <p class="hint">بيعمل نسخة صغيرة من كل صورة منتج وغلاف كوليكشن، والموقع بيستخدمها في الصفحة والكروت (والصورة الكبيرة بتتحمّل بس لما العميل يكبّرها). ده بيخفف تحميل الصفحة جدًا. شغّله مرة واحدة للصور اللي موجودة، والصور الجديدة بيتعملها نسخة مصغّرة لوحدها.</p>
+        <div style="margin-top:14px;"><button class="btn btn-primary" type="button" data-action="make-thumbs" id="thumbsBtn">تجهيز الصور المصغّرة</button></div>
+        <p class="hint" id="thumbsStatus" style="margin-top:12px;"></p>
       </div>
       <div class="card">
         <h2>تنظيف الصور غير المستخدمة</h2>

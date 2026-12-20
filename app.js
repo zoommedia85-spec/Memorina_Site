@@ -1,6 +1,11 @@
 (() => {
   'use strict';
 
+  // always start at the top (iOS Safari restores an old scroll position otherwise)
+  if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+  if (!location.hash) window.scrollTo(0, 0);
+  window.addEventListener('pageshow', (e) => { if (e.persisted && !location.hash) window.scrollTo(0, 0); });
+
   const CONFIG = window.SITE_CONFIG || {};
   const API = String(CONFIG.supabaseUrl || '').replace(/\/+$/, '');
   const CART_KEY = 'memorina_cart';
@@ -43,6 +48,9 @@
   const safeHttps = (u) => {
     try { const x = new URL(u); return x.protocol === 'https:' ? x.href : ''; } catch { return ''; }
   };
+  // small copy of an image (created at upload time); falls back to the full image if it is missing
+  const thumbUrl = (u) => String(u).replace(/\.jpg$/i, '_t.jpg');
+  const thumbImg = (u, attrs) => `<img src="${esc(thumbUrl(u))}" data-full="${esc(u)}" ${attrs} loading="lazy" decoding="async">`;
   const currency = () => catalog.settings.currency || 'ج.م';
   const money = (n) => `${Number(n)} ${currency()}`;
   const productById = (id) => catalog.products.find((p) => p.id === id);
@@ -127,7 +135,7 @@
         <div class="product-photo">
           ${ribbonHtml(c.ribbon)}
           ${isStorageUrl(c.cover)
-            ? `<img src="${esc(c.cover)}" alt="${esc(c.name)}" loading="lazy" decoding="async">`
+            ? thumbImg(c.cover, `alt="${esc(c.name)}"`)
             : `${ICONS[c.icon] || ICONS.gift}<span class="placeholder-note">حطوا صورة الغلاف هنا</span>`}
         </div>
         <div class="product-info">
@@ -211,12 +219,12 @@
         <div class="product-photo" data-action="zoom">
           ${ribbon}
           ${images[0]
-            ? `<img src="${esc(images[0])}" alt="${esc(p.name)}" loading="lazy" decoding="async">`
+            ? thumbImg(images[0], `alt="${esc(p.name)}"`)
             : `${ICONS[p.icon] || ICONS.gift}<span class="placeholder-note">حطوا صورة المنتج هنا</span>`}
         </div>
         ${images.length > 1 ? `
         <div class="thumb-strip">
-          ${images.map((img, i) => `<img src="${esc(img)}" class="thumb ${i === 0 ? 'active' : ''}" data-action="thumb" alt="">`).join('')}
+          ${images.map((img, i) => thumbImg(img, `class="thumb ${i === 0 ? 'active' : ''}" data-action="thumb" alt=""`)).join('')}
         </div>` : ''}
         <div class="product-info">
           <h3>${esc(p.name)}</h3>
@@ -794,6 +802,7 @@
       if (ribbon) photo.appendChild(ribbon);
       const img = document.createElement('img');
       img.src = el.src;
+      img.dataset.full = el.dataset.full || el.src;
       img.alt = '';
       photo.appendChild(img);
       card.querySelectorAll('.thumb').forEach((t) => t.classList.remove('active'));
@@ -817,6 +826,14 @@
     'cart-remove': (el) => removeFromCart(el.dataset.key),
     reload: () => start()
   };
+
+  // a missing thumbnail falls back to the full image
+  document.addEventListener('error', (e) => {
+    const img = e.target;
+    if (img && img.tagName === 'IMG' && img.dataset.full && img.getAttribute('src') !== img.dataset.full) {
+      img.src = img.dataset.full;
+    }
+  }, true);
 
   document.addEventListener('click', (e) => {
     const el = e.target.closest('[data-action]');

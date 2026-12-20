@@ -672,7 +672,7 @@ a:focus-visible, button:focus-visible{
   .product-price{ font-size:0.92rem; }
   .product-photo svg{ width:40px; height:40px; }
   .product-photo .placeholder-note{ font-size:0.62rem; bottom:6px; }
-  .product-ribbon{ top:10px; padding:4px 10px 4px 16px; font-size:0.68rem; }
+  .product-ribbon{ top:10px; max-width:94%; padding:4px 10px 4px 16px; font-size:0.68rem; }
   .thumb-strip{ padding: 8px 10px 0; gap:6px; }
   .thumb{ width:38px; height:38px; border-radius:8px; }
   .size-select{ gap:6px; }
@@ -691,9 +691,9 @@ a:focus-visible, button:focus-visible{
 
 /* product ribbon */
 .product-ribbon{
-  position:absolute; top:14px; right:0; z-index:3; max-width:78%;
-  padding:6px 16px 6px 22px; font-size:0.78rem; font-weight:700; line-height:1.3; color:#fff;
-  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  position:absolute; top:14px; right:0; z-index:3; max-width:90%;
+  padding:6px 14px 6px 22px; font-size:0.78rem; font-weight:700; line-height:1.35; color:#fff;
+  white-space:normal; overflow-wrap:anywhere; text-align:center;
   clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 10px 50%);
   box-shadow:0 3px 8px rgba(0,0,0,.18); pointer-events:none;
 }
@@ -881,7 +881,7 @@ a:focus-visible, button:focus-visible{
       <svg viewBox="0 0 24 24" fill="white"><path d="M20.5 3.5A11 11 0 003.6 17.3L2 22l4.8-1.6a11 11 0 0013.7-16.9zM12 20a9 9 0 01-4.6-1.3l-.3-.2-3 1 1-2.9-.2-.3A9 9 0 1112 20zm5-6.7c-.3-.1-1.6-.8-1.8-.9-.2-.1-.4-.1-.6.1-.2.3-.7.9-.8 1-.2.2-.3.2-.6.1a7.3 7.3 0 01-3.6-3.2c-.3-.5.3-.4.7-1.4.1-.2 0-.4 0-.5l-.8-1.9c-.2-.5-.4-.4-.6-.4h-.5c-.2 0-.5.1-.7.3-.2.3-1 1-1 2.3s1 2.7 1.1 2.9c.1.2 2 3.1 4.9 4.3.7.3 1.2.5 1.6.6.7.2 1.3.2 1.8.1.5-.1 1.6-.6 1.8-1.3.2-.6.2-1.2.2-1.3-.1-.1-.3-.2-.6-.3z"/></svg>
     </a>
   </div>
-  <div class="footer-bottom">© Memorina — كل القطع مصنوعة يدويًا بحب</div>
+  <div class="footer-bottom"><span dir="ltr">© 2026 Memorina</span> — جميع الحقوق محفوظة</div>
 </footer>
 
 <div class="collection-overlay top-modal" id="searchOverlay">

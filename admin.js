@@ -212,7 +212,7 @@
 
   /* ---------- images ---------- */
 
-  async function compress(file, maxSide) {
+  async function compress(file, maxSide, quality = 0.86) {
     const bitmap = await createImageBitmap(file);
     const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
     const canvas = document.createElement('canvas');
@@ -223,12 +223,18 @@
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
     return new Promise((resolve, reject) => {
-      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('مقدرناش نجهز الصورة'))), 'image/jpeg', 0.86);
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('مقدرناش نجهز الصورة'))), 'image/jpeg', quality);
     });
   }
 
-  async function uploadBlob(blob, folder) {
-    const path = `${folder}/${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}.jpg`;
+  const MEDIA_MARKER = '/storage/v1/object/public/media/';
+  const THUMB_SIDE = 560;
+  const THUMB_QUALITY = 0.74;
+  const thumbPath = (path) => path.replace(/\.jpg$/i, '_t.jpg');
+  const publicUrl = (path) => `${BASE}${MEDIA_MARKER}${path}`;
+  const newPath = (folder) => `${folder}/${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}.jpg`;
+
+  async function putObject(path, blob) {
     const token = await freshToken();
     const res = await fetch(`${BASE}/storage/v1/object/media/${path}`, {
       method: 'POST',
@@ -245,24 +251,40 @@
       const data = await res.json().catch(() => null);
       throw new Error((data && data.message) || 'فشل رفع الصورة');
     }
-    return `${BASE}/storage/v1/object/public/media/${path}`;
   }
 
-  async function uploadImage(file, folder, maxSide = 1600) {
+  // uploads an image and, optionally, a small copy next to it that the site uses in the product grid
+  async function uploadBlob(blob, folder, withThumb = false) {
+    const path = newPath(folder);
+    await putObject(path, blob);
+    if (withThumb) {
+      try { await putObject(thumbPath(path), await compress(blob, THUMB_SIDE, THUMB_QUALITY)); } catch { /* the site falls back to the full image */ }
+    }
+    return publicUrl(path);
+  }
+
+  async function uploadImage(file, folder, maxSide = 1600, withThumb = true) {
     if (!file.type.startsWith('image/')) throw new Error('الملف لازم يكون صورة');
-    return uploadBlob(await compress(file, maxSide), folder);
+    const path = newPath(folder);
+    await putObject(path, await compress(file, maxSide));
+    if (withThumb) {
+      try { await putObject(thumbPath(path), await compress(file, THUMB_SIDE, THUMB_QUALITY)); } catch { /* the site falls back to the full image */ }
+    }
+    return publicUrl(path);
   }
 
   async function removeStoredImage(url) {
-    const marker = '/storage/v1/object/public/media/';
-    const i = url.indexOf(marker);
+    const i = url.indexOf(MEDIA_MARKER);
     if (i === -1) return;
-    try {
-      const token = await freshToken();
-      await fetch(`${BASE}/storage/v1/object/media/${url.slice(i + marker.length)}`, {
-        method: 'DELETE', headers: { apikey: CONFIG.anonKey, Authorization: `Bearer ${token}` }
-      });
-    } catch { /* orphan file is harmless */ }
+    const path = url.slice(i + MEDIA_MARKER.length);
+    for (const target of [path, thumbPath(path)]) {
+      try {
+        const token = await freshToken();
+        await fetch(`${BASE}/storage/v1/object/media/${target}`, {
+          method: 'DELETE', headers: { apikey: CONFIG.anonKey, Authorization: `Bearer ${token}` }
+        });
+      } catch { /* orphan file is harmless */ }
+    }
   }
 
   const thumbs = (urls, action) => urls.map((u, i) => `
@@ -706,7 +728,7 @@
     try {
       let order = state.reviews.reduce((m, r) => Math.max(m, r.sort_order), 0);
       for (const file of files) {
-        const url = await uploadImage(file, 'reviews', 1350);
+        const url = await uploadImage(file, 'reviews', 1350, false);
         order += 10;
         const rows = await rest('POST', 'review_images', { body: { url, sort_order: order }, prefer: 'return=representation' });
         state.reviews.push(rows[0]);
@@ -810,7 +832,7 @@
       const urls = {};
       for (let i = 0; i < keys.length; i++) {
         status.textContent = `رفع الصور ${i + 1} من ${keys.length}...`;
-        urls[keys[i]] = await uploadBlob(base64ToBlob(data.files[keys[i]]), 'import');
+        urls[keys[i]] = await uploadBlob(base64ToBlob(data.files[keys[i]]), 'import', true);
       }
       const url = (key) => (key ? urls[key] || '' : '');
 
@@ -857,9 +879,44 @@
     }
   }
 
+  /* ---------- thumbnails for existing images ---------- */
+
+  async function makeMissingThumbs() {
+    const status = $('thumbsStatus');
+    const btn = $('thumbsBtn');
+    btn.disabled = true;
+    try {
+      const urls = new Set();
+      const add = (u) => { if (typeof u === 'string' && u.includes(MEDIA_MARKER)) urls.add(u); };
+      state.collections.forEach((c) => add(c.cover_url));
+      state.products.forEach((p) => (p.images || []).forEach(add));
+      const list = Array.from(urls);
+      let created = 0;
+      let skipped = 0;
+      for (let i = 0; i < list.length; i++) {
+        status.textContent = `بنجهز الصور ${i + 1} من ${list.length}...`;
+        const path = list[i].slice(list[i].indexOf(MEDIA_MARKER) + MEDIA_MARKER.length);
+        if (!/\.jpg$/i.test(path)) { skipped++; continue; }
+        let exists = false;
+        try { exists = (await fetch(publicUrl(thumbPath(path)), { method: 'HEAD' })).ok; } catch { /* treat as missing */ }
+        if (exists) { skipped++; continue; }
+        const res = await fetch(list[i]);
+        if (!res.ok) throw new Error('مقدرناش نقرا إحدى الصور');
+        await putObject(thumbPath(path), await compress(await res.blob(), THUMB_SIDE, THUMB_QUALITY));
+        created++;
+      }
+      status.textContent = `تم: ${created} صورة مصغّرة جديدة، و${skipped} كانت موجودة.`;
+      toast('تم تجهيز الصور المصغّرة ✓');
+    } catch (err) {
+      status.textContent = `وقف التجهيز: ${err.message}. تقدر تشغّله تاني وهيكمل من حيث وقف.`;
+      fail(err);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
   /* ---------- storage cleanup ---------- */
 
-  const MEDIA_MARKER = '/storage/v1/object/public/media/';
   const MIN_AGE_MS = 60 * 60 * 1000;
 
   async function listMediaFiles() {
@@ -903,6 +960,7 @@
       state.collections.forEach((c) => mark(c.cover_url));
       state.products.forEach((p) => (p.images || []).forEach(mark));
       state.reviews.forEach((r) => mark(r.url));
+      Array.from(used).forEach((path) => used.add(thumbPath(path)));
 
       const files = await listMediaFiles();
       const unused = files.filter((f) => !used.has(f.path) && Date.now() - f.created > MIN_AGE_MS);
@@ -977,7 +1035,8 @@
     'settings-save': saveSettings,
     'integrations-save': saveIntegrations,
     'import-start': runImport,
-    'cleanup-images': cleanupImages
+    'cleanup-images': cleanupImages,
+    'make-thumbs': makeMissingThumbs
   };
 
   document.addEventListener('click', (e) => {
