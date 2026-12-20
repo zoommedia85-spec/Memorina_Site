@@ -176,14 +176,19 @@
   }
 
   async function loadAll() {
-    const [collections, products, shipping, reviews, settings] = await Promise.all([
+    const [collections, products, shipping, reviews, settings, integrations] = await Promise.all([
       rest('GET', 'collections?select=*&order=sort_order,created_at'),
       rest('GET', 'products?select=*&order=sort_order,created_at'),
       rest('GET', 'shipping_rates?select=*&order=sort_order,id'),
       rest('GET', 'review_images?select=*&order=sort_order,id'),
-      rest('GET', 'settings?select=*&id=eq.1')
+      rest('GET', 'settings?select=*&id=eq.1'),
+      rest('GET', 'integrations?select=*&id=eq.1').catch(() => null)
     ]);
-    state = { ...state, collections, products, shipping, reviews, settings: settings[0] || null };
+    state = {
+      ...state, collections, products, shipping, reviews,
+      settings: settings[0] || null,
+      integrations: integrations && integrations[0] ? integrations[0] : null
+    };
   }
 
   async function enterApp() {
@@ -202,6 +207,7 @@
     renderShipping();
     renderReviews();
     renderSettings();
+    renderIntegrations();
   }
 
   /* ---------- images ---------- */
@@ -360,6 +366,37 @@
     URL.revokeObjectURL(url);
   }
 
+  /* ---------- ordering ---------- */
+
+  const byOrder = (a, b) => (a.sort_order - b.sort_order) || String(a.created_at).localeCompare(String(b.created_at));
+
+  // products grouped by collection (in collection order), each group in its own order
+  function orderedProducts() {
+    const rank = new Map(state.collections.slice().sort(byOrder).map((c, i) => [c.id, i]));
+    return state.products.slice().sort((a, b) =>
+      ((rank.get(a.collection_id) ?? 999) - (rank.get(b.collection_id) ?? 999)) || byOrder(a, b));
+  }
+
+  const orderButtons = (action, id, first, last) => `
+    <button class="btn btn-outline btn-sm" type="button" data-action="${action}-up" data-id="${esc(id)}" ${first ? 'disabled' : ''} aria-label="قدّم">↑</button>
+    <button class="btn btn-outline btn-sm" type="button" data-action="${action}-down" data-id="${esc(id)}" ${last ? 'disabled' : ''} aria-label="أخّر">↓</button>`;
+
+  // swap an item with its neighbour inside its group, renumbering only the rows that change
+  async function moveItem(table, group, id, delta) {
+    const list = group.slice().sort(byOrder);
+    const i = list.findIndex((x) => x.id === id);
+    const k = i + delta;
+    if (i < 0 || k < 0 || k >= list.length) return;
+    [list[i], list[k]] = [list[k], list[i]];
+    const changes = list.map((x, n) => ({ x, order: (n + 1) * 10 })).filter((c) => c.x.sort_order !== c.order);
+    try {
+      await Promise.all(changes.map((c) => patchOne(table, 'id', c.x.id, { sort_order: c.order })));
+      changes.forEach((c) => { c.x.sort_order = c.order; });
+      renderCollections();
+      renderProducts();
+    } catch (err) { fail(err); }
+  }
+
   /* ---------- collections ---------- */
 
   let editingCollection = null;
@@ -367,19 +404,21 @@
 
   function renderCollections() {
     $('collectionsCount').textContent = state.collections.length;
-    $('collectionsList').innerHTML = state.collections.length ? state.collections.map((c) => `
+    const sortedCollections = state.collections.slice().sort(byOrder);
+    $('collectionsList').innerHTML = sortedCollections.length ? sortedCollections.map((c, idx) => `
       <div class="item-row">
         <div class="info">
           <b>${esc(c.name)}${c.ribbon_text ? `<span class="tag">${esc(c.ribbon_text)}</span>` : ''}${c.hide_prices ? '<span class="tag">الأسعار مخفية</span>' : ''}${c.is_active ? '' : '<span class="tag off">مخفي</span>'}</b>
           <span>${esc(c.description)}</span>
         </div>
         <div class="actions">
+          ${orderButtons('collection', c.id, idx === 0, idx === sortedCollections.length - 1)}
           <button class="btn btn-outline btn-sm" type="button" data-action="collection-edit" data-id="${esc(c.id)}">تعديل</button>
           <button class="btn btn-danger btn-sm" type="button" data-action="collection-delete" data-id="${esc(c.id)}">حذف</button>
         </div>
       </div>`).join('') : '<div class="empty-msg">لسه مفيش كوليكشنز.</div>';
 
-    const options = state.collections.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
+    const options = sortedCollections.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
     const filter = $('productFilterCollection');
     const keep = filter.value;
     filter.innerHTML = `<option value="">كل الكوليكشنز</option>${options}`;
@@ -467,13 +506,15 @@
 
   function renderProducts() {
     const filterId = $('productFilterCollection').value;
-    const list = filterId ? state.products.filter((p) => p.collection_id === filterId) : state.products;
+    const list = orderedProducts().filter((p) => !filterId || p.collection_id === filterId);
     $('productsCount').textContent = state.products.length;
     if (!list.length) {
       $('productsList').innerHTML = '<div class="empty-msg">لسه مفيش منتجات هنا.</div>';
       return;
     }
     $('productsList').innerHTML = list.map((p) => {
+      const group = orderedProducts().filter((x) => x.collection_id === p.collection_id);
+      const pos = group.findIndex((x) => x.id === p.id);
       const col = state.collections.find((c) => c.id === p.collection_id);
       const hidden = p.hide_price || (col && col.hide_prices);
       return `
@@ -483,6 +524,7 @@
           <span>${col ? esc(col.name) : '—'} · ${esc(priceSummary(p))}</span>
         </div>
         <div class="actions">
+          ${orderButtons('product', p.id, pos === 0, pos === group.length - 1)}
           <button class="btn btn-outline btn-sm" type="button" data-action="product-edit" data-id="${esc(p.id)}">تعديل</button>
           <button class="btn btn-danger btn-sm" type="button" data-action="product-delete" data-id="${esc(p.id)}">حذف</button>
         </div>
@@ -717,6 +759,35 @@
     } catch (err) { fail(err); }
   }
 
+  /* ---------- integrations ---------- */
+
+  function renderIntegrations() {
+    const cfg = state.integrations;
+    $('integrationsMissing').style.display = cfg ? 'none' : 'block';
+    $('intSheetUrl').value = cfg ? cfg.sheet_url : '';
+    $('intTeamUrl').value = cfg ? cfg.team_url : '';
+    $('intTeamToken').value = cfg ? cfg.team_token : '';
+  }
+
+  async function saveIntegrations() {
+    if (!state.integrations) { toast('شغّل update-integrations.sql في Supabase الأول'); return; }
+    const body = {
+      sheet_url: $('intSheetUrl').value.trim(),
+      team_url: $('intTeamUrl').value.trim(),
+      team_token: $('intTeamToken').value.trim(),
+      updated_at: new Date().toISOString()
+    };
+    if ((body.sheet_url && !body.sheet_url.startsWith('https://')) || (body.team_url && !body.team_url.startsWith('https://'))) {
+      toast('اللينكات لازم تبدأ بـ https://');
+      return;
+    }
+    try {
+      state.integrations = await patchOne('integrations', 'id', 1, body);
+      renderIntegrations();
+      toast('تم حفظ الربط ✓');
+    } catch (err) { fail(err); }
+  }
+
   /* ---------- import ---------- */
 
   let importData = null;
@@ -869,11 +940,20 @@
 
   /* ---------- events ---------- */
 
+  const productGroup = (id) => {
+    const p = state.products.find((x) => x.id === id);
+    return p ? state.products.filter((x) => x.collection_id === p.collection_id) : [];
+  };
+
   const actions = {
     'pick-file': (el) => $(el.dataset.target).click(),
     'orders-refresh': () => loadOrders().then(() => toast('اتحدّثت')).catch(fail),
     'orders-export': exportOrders,
     'order-delete': (el) => deleteOrder(el.dataset.id),
+    'collection-up': (el) => moveItem('collections', state.collections, el.dataset.id, -1),
+    'collection-down': (el) => moveItem('collections', state.collections, el.dataset.id, 1),
+    'product-up': (el) => moveItem('products', productGroup(el.dataset.id), el.dataset.id, -1),
+    'product-down': (el) => moveItem('products', productGroup(el.dataset.id), el.dataset.id, 1),
     'collection-new': () => openCollectionEditor(null),
     'collection-edit': (el) => openCollectionEditor(el.dataset.id),
     'collection-save': saveCollection,
@@ -895,6 +975,7 @@
     'shipping-save': saveShipping,
     'review-remove': (el) => removeReview(el.dataset.id),
     'settings-save': saveSettings,
+    'integrations-save': saveIntegrations,
     'import-start': runImport,
     'cleanup-images': cleanupImages
   };
