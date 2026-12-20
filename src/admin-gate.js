@@ -1,14 +1,14 @@
 // Memorina: gate in front of the admin page.
 //
 // The Worker never holds the admin password. It holds a PBKDF2-SHA256 verifier
-// (210k iterations, public salt). A correct password mints a random session
+// (public salt; the iteration count is capped by the Workers CPU budget). A correct password mints a random session
 // token; only the token's SHA-256 is kept server-side, with an expiry, so the
 // cookie itself is opaque and cannot be turned back into the password.
 // Repeated wrong passwords from one address lock the gate for a while.
 
 const SALT = 'e35e40c4961da16f869e4ed5286a6488';
-const ITERATIONS = 210000;
-const PASSWORD_VERIFIER = '92584b29c7f36425333da9d9e7f466e35bcb65fbb8164c56d6d86a8ec3738e07';
+const ITERATIONS = 6000;
+const PASSWORD_VERIFIER = '0424a64f65652675558d624fc5c5ebcc51bd2e3d32941bdb55a870fc540917ff';
 
 const COOKIE_NAME = 'memorina_admin';
 const SESSION_SECONDS = 30 * 24 * 60 * 60;
