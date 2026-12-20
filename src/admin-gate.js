@@ -1,24 +1,28 @@
 // Memorina: gate in front of the admin page.
 //
-// The Worker never holds the admin password. It holds a salted SHA-256 hash of
-// it (SALT + PASSWORD_HASH below), which is not a usable credential on its own.
-// A correct password sets a 30-day HttpOnly cookie, so the form is only shown
-// when that session expires or the password changes.
+// The Worker never holds the admin password. It holds a PBKDF2-SHA256 verifier
+// (210k iterations, public salt). A correct password mints a random session
+// token; only the token's SHA-256 is kept server-side, with an expiry, so the
+// cookie itself is opaque and cannot be turned back into the password.
+// Repeated wrong passwords from one address lock the gate for a while.
 
-const SALT = 'd58c1c89c47f107df536a1e1505e5c04';
-const PASSWORD_HASH = '88faabb63e931c2674c7800910f809aaf548cf8489e24dec1562ca03df499763';
+const SALT = 'e35e40c4961da16f869e4ed5286a6488';
+const ITERATIONS = 210000;
+const PASSWORD_VERIFIER = '92584b29c7f36425333da9d9e7f466e35bcb65fbb8164c56d6d86a8ec3738e07';
 
 const COOKIE_NAME = 'memorina_admin';
 const SESSION_SECONDS = 30 * 24 * 60 * 60;
+const MAX_FAILS = 5;
+const LOCK_SECONDS = 15 * 60;
 const GATED_PATHS = ['/admin', '/admin/', '/admin.html'];
 const encoder = new TextEncoder();
 
-const hex = (buffer) =>
-  Array.from(new Uint8Array(buffer), (byte) => byte.toString(16).padStart(2, '0')).join('');
+const hex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 
-async function hashPassword(password) {
-  const digest = await crypto.subtle.digest('SHA-256', encoder.encode(`${SALT}:${password}`));
-  return hex(digest);
+function hexToBytes(value) {
+  const out = new Uint8Array(value.length / 2);
+  for (let i = 0; i < out.length; i += 1) out[i] = parseInt(value.substr(i * 2, 2), 16);
+  return out;
 }
 
 function sameSecret(a, b) {
@@ -28,41 +32,78 @@ function sameSecret(a, b) {
   return diff === 0;
 }
 
-function readCookie(request) {
-  const header = request.headers.get('Cookie') || '';
-  for (const part of header.split(';')) {
-    const index = part.indexOf('=');
-    if (index === -1) continue;
-    if (part.slice(0, index).trim() === COOKIE_NAME) return part.slice(index + 1).trim();
-  }
-  return '';
+async function sha256Hex(value) {
+  const digest = await crypto.subtle.digest('SHA-256', encoder.encode(value));
+  return hex(new Uint8Array(digest));
 }
 
-function decodeToken(token) {
-  const base64 = token.replace(/-/g, '+').replace(/_/g, '/');
-  try {
-    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
-    const binary = atob(padded);
-    const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
-    return new TextDecoder().decode(bytes);
-  } catch {
-    return '';
-  }
+async function verifyPassword(password) {
+  const key = await crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', salt: hexToBytes(SALT), iterations: ITERATIONS, hash: 'SHA-256' },
+    key,
+    256
+  );
+  return sameSecret(hex(new Uint8Array(bits)), PASSWORD_VERIFIER);
 }
 
-function encodeToken(password) {
-  const bytes = encoder.encode(password);
+function randomToken() {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
   let binary = '';
   for (const byte of bytes) binary += String.fromCharCode(byte);
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-async function hasSession(request) {
-  const token = readCookie(request);
-  if (!token) return false;
-  const password = decodeToken(token);
-  if (!password) return false;
-  return sameSecret(await hashPassword(password), PASSWORD_HASH);
+/* ---- small server-side store (hashed session ids and attempt counters) ---- */
+
+function storeKey(origin, kind, id) {
+  return new Request(new URL(`/__memorina_gate/${kind}/${id}`, origin).toString(), { method: 'GET' });
+}
+
+async function storePut(origin, kind, id, body, ttl) {
+  try {
+    await caches.default.put(
+      storeKey(origin, kind, id),
+      new Response(body, { headers: { 'cache-control': `max-age=${ttl}`, 'content-type': 'text/plain' } })
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function storeGet(origin, kind, id) {
+  try {
+    const hit = await caches.default.match(storeKey(origin, kind, id));
+    return hit ? await hit.text() : null;
+  } catch {
+    return null;
+  }
+}
+
+function readCookie(request, name) {
+  const header = request.headers.get('Cookie') || '';
+  for (const part of header.split(';')) {
+    const index = part.indexOf('=');
+    if (index === -1) continue;
+    if (part.slice(0, index).trim() === name) return part.slice(index + 1).trim();
+  }
+  return '';
+}
+
+async function hasSession(request, origin) {
+  const token = readCookie(request, COOKIE_NAME);
+  if (!token || token.length < 20) return false;
+  const stored = await storeGet(origin, 's', await sha256Hex(token));
+  return stored === '1';
+}
+
+function clientId(request) {
+  const ip =
+    request.headers.get('cf-connecting-ip') ||
+    request.headers.get('x-real-ip') ||
+    'unknown';
+  return sha256Hex(ip);
 }
 
 function page(body, status) {
@@ -114,13 +155,20 @@ function loginPage(message) {
 export async function adminGate(request, env) {
   const url = new URL(request.url);
   if (!GATED_PATHS.includes(url.pathname)) return null;
+  const origin = url.origin;
 
-  if (await hasSession(request)) {
+  if (await hasSession(request, origin)) {
     if (request.method === 'GET' || request.method === 'HEAD') return env.ASSETS.fetch(request);
     return new Response(null, { status: 303, headers: { location: '/admin', 'cache-control': 'no-store' } });
   }
 
+  const who = await clientId(request);
+  const fails = Number((await storeGet(origin, 'a', who)) || 0);
+
   if (request.method === 'POST') {
+    if (fails >= MAX_FAILS) {
+      return page(loginPage('محاولات كتير غلط. استنى ربع ساعة وجرب تاني.'), 429);
+    }
     let password = '';
     try {
       const form = await request.formData();
@@ -128,19 +176,29 @@ export async function adminGate(request, env) {
     } catch {
       password = '';
     }
-    if (password && sameSecret(await hashPassword(password), PASSWORD_HASH)) {
+    if (password && (await verifyPassword(password))) {
+      await storePut(origin, 'a', who, '0', 1);
+      const token = randomToken();
+      await storePut(origin, 's', await sha256Hex(token), '1', SESSION_SECONDS);
       return new Response(null, {
         status: 303,
         headers: {
           location: '/admin',
           'cache-control': 'no-store',
-          'set-cookie': `${COOKIE_NAME}=${encodeToken(password)}; Path=/; Max-Age=${SESSION_SECONDS}; HttpOnly; Secure; SameSite=Lax`,
+          'set-cookie': `${COOKIE_NAME}=${token}; Path=/; Max-Age=${SESSION_SECONDS}; HttpOnly; Secure; SameSite=Lax`,
         },
       });
     }
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    const next = fails + 1;
+    await storePut(origin, 'a', who, String(next), LOCK_SECONDS);
+    if (next >= MAX_FAILS) {
+      return page(loginPage('محاولات كتير غلط. استنى ربع ساعة وجرب تاني.'), 429);
+    }
     return page(loginPage('كلمة المرور غلط، جرب تاني.'), 401);
   }
 
+  if (fails >= MAX_FAILS) {
+    return page(loginPage('محاولات كتير غلط. استنى ربع ساعة وجرب تاني.'), 429);
+  }
   return page(loginPage(''), 401);
 }
