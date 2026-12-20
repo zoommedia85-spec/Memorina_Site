@@ -141,7 +141,7 @@
         <div class="product-info">
           <h3>${esc(c.name)}</h3>
           <p>${esc(c.desc)}</p>
-          <span class="order-btn" style="margin-top:auto;">تصفح المنتجات</span>
+          <span class="order-btn" style="margin-top:auto;">Explore collection</span>
         </div>
       </div>`;
   }
@@ -233,8 +233,8 @@
           ${label ? `<span class="product-price">${esc(label)}</span>` : ''}
           ${hasTiers ? tierBoxes : stepper}
           <div class="product-actions">
-            ${hasTiers ? '' : `<button type="button" class="order-btn" data-action="order-now">${WA_ICON} اطلب الآن</button>`}
-            <button type="button" class="add-cart-btn ${hasTiers ? 'full-width' : ''}" data-action="add-cart">${CART_ICON} أضف للسلة</button>
+            ${hasTiers ? '' : `<button type="button" class="order-btn" data-action="order-now">${WA_ICON} Order now</button>`}
+            <button type="button" class="add-cart-btn ${hasTiers ? 'full-width' : ''}" data-action="add-cart">${CART_ICON} Add to cart</button>
           </div>
         </div>
       </div>`;
