@@ -225,18 +225,11 @@
           ${label ? `<span class="product-price">${esc(label)}</span>` : ''}
           ${hasTiers ? tierBoxes : stepper}
           <div class="product-actions">
-            ${hasTiers ? '' : `<a class="order-btn" data-role="order" href="${esc(directLink(p, null, 1))}" target="_blank" rel="noopener noreferrer">${WA_ICON} اطلب الآن</a>`}
+            ${hasTiers ? '' : `<button type="button" class="order-btn" data-action="order-now">${WA_ICON} اطلب الآن</button>`}
             <button type="button" class="add-cart-btn ${hasTiers ? 'full-width' : ''}" data-action="add-cart">${CART_ICON} أضف للسلة</button>
           </div>
         </div>
       </div>`;
-  }
-
-  function directLink(p, size, qty) {
-    let text = `أهلاً Memorina، عايزين نطلب: ${p.name}`;
-    if (size) text += ` (${size})`;
-    if (qty > 1) text += ` × ${qty}`;
-    return waUrl(text);
   }
 
   const cardSize = (card) => {
@@ -256,8 +249,6 @@
     if (priceEl && p.sizes && p.sizes.length && !p.hidePrice) {
       priceEl.textContent = money(unitPrice(p, size, 1));
     }
-    const order = card.querySelector('[data-role="order"]');
-    if (order) order.href = directLink(p, size, cardQty(card));
   }
 
   function openCollection(id) {
@@ -484,8 +475,8 @@
     }).filter(Boolean);
   }
 
-  function shippingFee() {
-    const rate = catalog.shipping.find((r) => r.name === $('custGovernorate').value);
+  function shippingFee(select = $('custGovernorate')) {
+    const rate = catalog.shipping.find((r) => r.name === select.value);
     return rate ? Number(rate.price) : 0;
   }
 
@@ -539,20 +530,21 @@
   }
 
   function populateGovernorates() {
-    const select = $('custGovernorate');
-    const current = select.value;
-    select.textContent = '';
-    const first = document.createElement('option');
-    first.value = '';
-    first.textContent = 'اختر المحافظة';
-    select.appendChild(first);
-    catalog.shipping.forEach((r) => {
-      const opt = document.createElement('option');
-      opt.value = r.name;
-      opt.textContent = `${r.name} — شحن ${r.price} ${currency()}`;
-      select.appendChild(opt);
+    [$('custGovernorate'), $('ordGovernorate')].forEach((select) => {
+      const current = select.value;
+      select.textContent = '';
+      const first = document.createElement('option');
+      first.value = '';
+      first.textContent = 'اختر المحافظة';
+      select.appendChild(first);
+      catalog.shipping.forEach((r) => {
+        const opt = document.createElement('option');
+        opt.value = r.name;
+        opt.textContent = `${r.name} — شحن ${r.price} ${currency()}`;
+        select.appendChild(opt);
+      });
+      if (catalog.shipping.some((r) => r.name === current)) select.value = current;
     });
-    if (catalog.shipping.some((r) => r.name === current)) select.value = current;
   }
 
   const openCart = () => { $('cartDrawer').classList.add('open'); $('cartOverlay').classList.add('open'); };
@@ -560,15 +552,26 @@
 
   /* ---------- checkout ---------- */
 
+  const cartForm = () => ({
+    name: $('custName'), phone: $('custPhone'), address: $('custAddress'), governorate: $('custGovernorate'),
+    website: $('custWebsite'), error: $('cartFormError'), ok: $('cartFormOk'), button: $('cartCheckout')
+  });
+  const orderForm = () => ({
+    name: $('ordName'), phone: $('ordPhone'), address: $('ordAddress'), governorate: $('ordGovernorate'),
+    website: $('ordWebsite'), error: $('ordError'), ok: $('ordOk'), button: $('ordSubmit')
+  });
+
   function loadCustomer() {
     try {
       const saved = JSON.parse(sessionStorage.getItem(CUSTOMER_KEY) || '{}');
-      if (saved.name) $('custName').value = saved.name;
-      if (saved.phone) $('custPhone').value = saved.phone;
-      if (saved.address) $('custAddress').value = saved.address;
-      if (saved.governorate && catalog.shipping.some((r) => r.name === saved.governorate)) {
-        $('custGovernorate').value = saved.governorate;
-      }
+      [cartForm(), orderForm()].forEach((f) => {
+        if (saved.name && !f.name.value) f.name.value = saved.name;
+        if (saved.phone && !f.phone.value) f.phone.value = saved.phone;
+        if (saved.address && !f.address.value) f.address.value = saved.address;
+        if (saved.governorate && !f.governorate.value && catalog.shipping.some((r) => r.name === saved.governorate)) {
+          f.governorate.value = saved.governorate;
+        }
+      });
     } catch { /* ignore */ }
   }
 
@@ -576,39 +579,43 @@
     try { sessionStorage.setItem(CUSTOMER_KEY, JSON.stringify(data)); } catch { /* ignore */ }
   }
 
-  async function checkout() {
-    const fields = {
-      name: $('custName'), phone: $('custPhone'), address: $('custAddress'), governorate: $('custGovernorate')
-    };
-    const errorEl = $('cartFormError');
-    const okEl = $('cartFormOk');
-    okEl.textContent = '';
-    Object.values(fields).forEach((el) => el.classList.remove('invalid'));
+  async function refreshAfterCatalogChange() {
+    try { await loadCatalog(); } catch { return; }
+    syncCart();
+    renderCart();
+    if ($('orderOverlay').classList.contains('open')) {
+      if (directOrder && productById(directOrder.pid)) renderOrderSummary();
+      else closeOrder();
+    }
+  }
+
+  // validates the form, registers the order on the server, then opens WhatsApp with the server's message
+  async function submitOrder(form, lines, { onSuccess, restore }) {
+    form.ok.textContent = '';
+    [form.name, form.phone, form.address, form.governorate].forEach((el) => el.classList.remove('invalid'));
 
     const values = {
-      name: fields.name.value.trim(),
-      phone: fields.phone.value.trim(),
-      address: fields.address.value.trim(),
-      governorate: fields.governorate.value
+      name: form.name.value.trim(),
+      phone: form.phone.value.trim(),
+      address: form.address.value.trim(),
+      governorate: form.governorate.value
     };
     const missing = Object.keys(values).filter((k) => !values[k]);
     if (missing.length) {
-      missing.forEach((k) => fields[k].classList.add('invalid'));
-      errorEl.textContent = 'من فضلك املأوا الاسم ورقم التليفون والمحافظة والعنوان قبل إتمام الطلب.';
+      missing.forEach((k) => form[k].classList.add('invalid'));
+      form.error.textContent = 'من فضلك املأوا الاسم ورقم التليفون والمحافظة والعنوان قبل إتمام الطلب.';
       return;
     }
     if (!whatsappNumber()) {
-      errorEl.textContent = 'مش قادرين نجهز الطلب دلوقتي، جرّب تاني بعد شوية.';
+      form.error.textContent = 'مش قادرين نجهز الطلب دلوقتي، جرّب تاني بعد شوية.';
       return;
     }
-    errorEl.textContent = '';
+    form.error.textContent = '';
 
-    const lines = cartLines();
     const { subtotal } = cartTotals(lines);
-    const expectedTotal = subtotal + shippingFee();
+    const expectedTotal = subtotal + shippingFee(form.governorate);
 
-    const button = $('cartCheckout');
-    button.disabled = true;
+    form.button.disabled = true;
     // open the tab right away so mobile browsers don't block it after the request
     const popup = window.open('', '_blank');
     if (popup) popup.opener = null;
@@ -617,29 +624,88 @@
       const result = await rpc('create_order', {
         payload: {
           ...values,
-          website: $('custWebsite').value,
+          website: form.website.value,
           expectedTotal,
           items: lines.map((l) => ({ id: l.item.pid, size: l.item.size, qty: l.item.qty }))
         }
       });
       saveCustomer(values);
       const url = waUrl(result.message || '');
-      cart = [];
-      saveCart();
-      renderCart();
+      onSuccess();
       if (popup) popup.location.href = url;
       else window.location.href = url;
-      okEl.innerHTML = `تم تسجيل طلبك${result.orderNo ? ` رقم #${esc(result.orderNo)}` : ''}. كمّل الإرسال على واتساب لو الصفحة متفتحتش: <a href="${esc(url)}" target="_blank" rel="noopener noreferrer">افتح واتساب</a>`;
+      form.ok.innerHTML = `تم تسجيل طلبك${result.orderNo ? ` رقم #${esc(result.orderNo)}` : ''}. كمّل الإرسال على واتساب لو الصفحة متفتحتش: <a href="${esc(url)}" target="_blank" rel="noopener noreferrer">افتح واتساب</a>`;
     } catch (err) {
       if (popup) popup.close();
-      errorEl.textContent = ORDER_ERRORS[err.message]
+      form.error.textContent = ORDER_ERRORS[err.message]
         || `حصلت مشكلة وإحنا بنسجل الطلب، جرّب تاني أو كلمنا على واتساب. (${err.code || err.message})`;
-      if (err.message === 'price_changed' || err.message.startsWith('invalid_')) {
-        try { await loadCatalog(); syncCart(); renderCart(); } catch { /* keep current view */ }
-      }
+      if (err.message === 'price_changed' || err.message.startsWith('invalid_')) await refreshAfterCatalogChange();
     } finally {
-      button.disabled = cart.length === 0;
+      restore();
     }
+  }
+
+  function checkout() {
+    submitOrder(cartForm(), cartLines(), {
+      onSuccess: () => { cart = []; saveCart(); renderCart(); },
+      restore: () => { $('cartCheckout').disabled = cart.length === 0; }
+    });
+  }
+
+  /* ---------- order now (single product) ---------- */
+
+  let directOrder = null;
+
+  function directLines() {
+    const p = productById(directOrder.pid);
+    const { size, qty } = directOrder;
+    return [{ item: { pid: p.id, size, qty }, p, unit: unitPrice(p, size, qty) }];
+  }
+
+  function renderOrderSummary() {
+    const [line] = directLines();
+    const { size, qty } = directOrder;
+    $('orderSummary').textContent = `${line.p.name}${size ? ` (${size})` : ''} × ${qty}`
+      + (line.unit !== null ? ` = ${money(line.unit * qty)}` : '');
+
+    const { subtotal, priced, unpriced } = cartTotals([line]);
+    const chosen = $('ordGovernorate').value !== '';
+    const fee = shippingFee($('ordGovernorate'));
+    const pending = 'بيتأكد مع التيم';
+    $('ordSubtotal').textContent = priced ? money(subtotal) : pending;
+    $('ordShipping').textContent = chosen ? money(fee) : 'اختر المحافظة';
+    $('ordTotal').textContent = priced ? money(subtotal + fee) : pending;
+    $('ordNote').textContent = unpriced ? 'سعر المنتج ده هيتأكد معاكم على الواتساب.' : '';
+  }
+
+  function openOrderNow(card) {
+    const p = card && productById(card.dataset.pid);
+    if (!p) return;
+    directOrder = {
+      pid: p.id,
+      size: p.sizes && p.sizes.length ? cardSize(card) : null,
+      qty: cardQty(card)
+    };
+    const f = orderForm();
+    f.error.textContent = '';
+    f.ok.textContent = '';
+    [f.name, f.phone, f.address, f.governorate].forEach((el) => el.classList.remove('invalid'));
+    loadCustomer();
+    renderOrderSummary();
+    $('orderOverlay').classList.add('open');
+  }
+
+  function closeOrder() {
+    $('orderOverlay').classList.remove('open');
+    directOrder = null;
+  }
+
+  function orderNowSubmit() {
+    if (!directOrder || !productById(directOrder.pid)) { closeOrder(); return; }
+    submitOrder(orderForm(), directLines(), {
+      onSuccess: () => { /* keep the modal open so the confirmation stays visible */ },
+      restore: () => { $('ordSubmit').disabled = false; }
+    });
   }
 
   /* ---------- search ---------- */
@@ -746,6 +812,7 @@
       refreshCard(card);
     },
     'add-cart': (el) => addToCart(el.closest('.product-card')),
+    'order-now': (el) => openOrderNow(el.closest('.product-card')),
     'cart-qty': (el) => changeCartQty(el.dataset.key, Number(el.dataset.delta)),
     'cart-remove': (el) => removeFromCart(el.dataset.key),
     reload: () => start()
@@ -760,6 +827,9 @@
   });
 
   document.addEventListener('input', (e) => {
+    if (e.target.classList.contains('invalid') && !e.target.classList.contains('tier-input')) {
+      e.target.classList.remove('invalid');
+    }
     if (e.target.classList.contains('tier-input')) onTierInput(e.target);
   });
 
@@ -770,6 +840,7 @@
     }
     if (e.key !== 'Escape') return;
     ['collectionOverlay', 'searchOverlay', 'helpOverlay', 'lightboxOverlay'].forEach((id) => $(id).classList.remove('open'));
+    closeOrder();
     closeCart();
   });
 
@@ -809,6 +880,10 @@
   $('cartOverlay').addEventListener('click', closeCart);
   $('custGovernorate').addEventListener('change', renderCart);
   $('cartCheckout').addEventListener('click', checkout);
+  $('orderClose').addEventListener('click', closeOrder);
+  $('orderOverlay').addEventListener('click', (e) => { if (e.target.id === 'orderOverlay') closeOrder(); });
+  $('ordGovernorate').addEventListener('change', () => { if (directOrder) renderOrderSummary(); });
+  $('ordSubmit').addEventListener('click', orderNowSubmit);
 
   const CATALOG_KEY = 'memorina_catalog';
 
