@@ -141,7 +141,7 @@
         <div class="product-info">
           <h3>${esc(c.name)}</h3>
           <p>${esc(c.desc)}</p>
-          <span class="order-btn" style="margin-top:auto;">Explore collection</span>
+          <span class="order-btn" style="margin-top:auto;">See collection</span>
         </div>
       </div>`;
   }
