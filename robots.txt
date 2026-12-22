@@ -1,3 +1,4 @@
 User-agent: *
-Disallow: /admin
-Disallow: /site/
+Allow: /
+
+Sitemap: https://memorina-ve.com/sitemap.xml

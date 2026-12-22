@@ -151,6 +151,15 @@ button{ font-family:inherit; cursor:pointer; border:none; }
 .img-thumbs.big .img-thumb{ width:90px; height:112px; }
 .hidden{ display:none !important; }
 header button.btn{ background:rgba(255,255,255,.18); color:#fff; }
+.stat-cards{ display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px; margin:14px 0; }
+.stat-card{ background:var(--cream); border-radius:12px; padding:12px 14px; }
+.stat-card b{ display:block; font-size:1.6rem; color:var(--sage-dark); line-height:1.2; }
+.stat-card span{ font-size:0.78rem; color:#5b6f6a; }
+.bar-chart{ display:flex; align-items:flex-end; gap:3px; height:130px; margin:14px 0 6px; direction:ltr; }
+.bar-chart .bar{ flex:1; min-width:4px; background:var(--sage); border-radius:3px 3px 0 0; position:relative; }
+.bar-chart .bar:hover{ background:var(--sage-dark); }
+.rank-list{ margin:6px 0 14px; padding:0; list-style:none; font-size:0.88rem; }
+.rank-list li{ display:flex; justify-content:space-between; gap:10px; padding:5px 0; border-bottom:1px dashed #e5ded3; }
 </style>
 </head>
 <body>
@@ -205,6 +214,7 @@ header button.btn{ background:rgba(255,255,255,.18); color:#fff; }
       <button class="tab-btn" data-tab="shipping">الشحن</button>
       <button class="tab-btn" data-tab="reviews">آراء العملاء</button>
       <button class="tab-btn" data-tab="settings">إعدادات عامة</button>
+      <button class="tab-btn" data-tab="stats">الزيارات</button>
       <button class="tab-btn" data-tab="integrations">الربط</button>
       <button class="tab-btn" data-tab="import">استيراد</button>
     </div>
@@ -393,6 +403,36 @@ header button.btn{ background:rgba(255,255,255,.18); color:#fff; }
           <div class="field"><label>لينك "See more clients reviews"</label><input id="setReviewsLink" dir="ltr"></div>
         </div>
         <div style="margin-top:14px;"><button class="btn btn-primary" type="button" data-action="settings-save">حفظ الإعدادات</button></div>
+      </div>
+    </div>
+
+    <div class="tab-panel" id="tab-stats">
+      <div class="card">
+        <h2>الزيارات</h2>
+        <p class="hint">الأرقام دي ظاهرة لك إنت بس. كل جهاز بيتحسب مرة واحدة في اليوم مهما فتح الموقع، ومفيش بيانات شخصية: رقم عشوائي على الجهاز، من غير IP أو اسم.</p>
+        <p class="hint error-text" id="statsMissing" style="display:none;">لازم تشغّل ملف update-analytics.sql في Supabase الأول.</p>
+        <div class="toolbar">
+          <select id="statsRange">
+            <option value="7">آخر 7 أيام</option>
+            <option value="14">آخر 14 يوم</option>
+            <option value="30" selected>آخر 30 يوم</option>
+            <option value="90">آخر 90 يوم</option>
+          </select>
+          <button class="btn btn-outline" type="button" data-action="stats-refresh">تحديث</button>
+          <button class="btn btn-outline" type="button" data-action="stats-toggle-mine" id="statsMineBtn"></button>
+        </div>
+        <div class="stat-cards" id="statCards"></div>
+        <div class="bar-chart" id="statsChart"></div>
+        <div class="hint" id="statsChartNote"></div>
+        <table class="shipping-table" style="margin-top:14px;">
+          <thead><tr><th>اليوم</th><th>زوّار</th><th>زيارات</th><th>مشاهدات</th><th>رجعوا تاني</th><th>موبايل</th></tr></thead>
+          <tbody id="statsRows"></tbody>
+        </table>
+        <div class="form-grid" style="margin-top:16px;">
+          <div class="field"><label>مصادر الزيارات</label><ul class="rank-list" id="statsReferrers"></ul></div>
+          <div class="field"><label>الدول</label><ul class="rank-list" id="statsCountries"></ul></div>
+          <div class="field"><label>الأجهزة</label><ul class="rank-list" id="statsDevices"></ul></div>
+        </div>
       </div>
     </div>
 

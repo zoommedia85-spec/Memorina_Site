@@ -267,7 +267,13 @@
       .filter((p) => p.collectionId === id)
       .map((p) => productCard(p, 'col')).join('')
       || '<p class="cart-empty">لسه مفيش منتجات في الكولكشن ده.</p>';
+    resetScroll($('collectionOverlay'));
     $('collectionOverlay').classList.add('open');
+  }
+
+  // the modal body is reused for every collection, so it keeps the previous scroll position unless we reset it
+  function resetScroll(overlay) {
+    overlay.querySelectorAll('.collection-modal, .collection-modal-body').forEach((el) => { el.scrollTop = 0; });
   }
 
   let gallery = { list: [], index: 0 };
@@ -885,6 +891,7 @@
     if (e.target.id === 'helpOverlay') $('helpOverlay').classList.remove('open');
   });
   $('searchBtn').addEventListener('click', () => {
+    resetScroll($('searchOverlay'));
     $('searchOverlay').classList.add('open');
     $('searchInput').value = '';
     performSearch('');
@@ -953,6 +960,29 @@
     }
   }
 
+  // counts the visit for the admin dashboard: a random id kept on the device, never an IP or a name
+  function trackVisit() {
+    try {
+      if (localStorage.getItem('memorina_notrack') === '1' || navigator.doNotTrack === '1') return;
+      if (/bot|crawl|spider|headless|lighthouse|preview/i.test(navigator.userAgent)) return;
+      let vid = localStorage.getItem('memorina_vid');
+      if (!vid || !/^[A-Za-z0-9_-]{16,64}$/.test(vid)) {
+        const bytes = new Uint8Array(18);
+        crypto.getRandomValues(bytes);
+        vid = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+        localStorage.setItem('memorina_vid', vid);
+      }
+      const ua = navigator.userAgent;
+      const device = /iPad|Tablet/i.test(ua) ? 'tablet' : (/Mobi|Android|iPhone/i.test(ua) ? 'mobile' : 'desktop');
+      let ref = '';
+      try {
+        const host = new URL(document.referrer).hostname;
+        if (host && host !== location.hostname) ref = host;
+      } catch { /* no referrer */ }
+      rpc('track_visit', { payload: { vid, device, ref } }).catch(() => {});
+    } catch { /* statistics must never break the site */ }
+  }
+
   loadCart();
   renderCart();
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitHeroTitle);
@@ -963,4 +993,5 @@
     resizeFrame = requestAnimationFrame(fitHeroTitle);
   });
   start();
+  trackVisit();
 })();

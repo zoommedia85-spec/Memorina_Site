@@ -787,6 +787,57 @@
     } catch (err) { fail(err); }
   }
 
+  /* ---------- visit statistics ---------- */
+
+  const NOTRACK_KEY = 'memorina_notrack';
+  const countryName = (code) => {
+    try { return new Intl.DisplayNames(['ar'], { type: 'region' }).of(code) || code; } catch { return code; }
+  };
+  const sourceName = (n) => (n === 'direct' ? 'مباشر (من غير مصدر)' : n);
+  const deviceName = (n) => ({ mobile: 'موبايل', tablet: 'تابلت', desktop: 'كمبيوتر' }[n] || 'غير معروف');
+
+  function renderStatsMineButton() {
+    $('statsMineBtn').textContent = localStorage.getItem(NOTRACK_KEY) === '1'
+      ? 'جهازي مستبعد (دوس للإلغاء)' : 'استبعاد جهازي من الإحصائيات';
+  }
+
+  function rankList(id, rows, label) {
+    $(id).innerHTML = rows.length
+      ? rows.map((r) => `<li><span>${esc(label(r.name))}</span><b>${esc(r.visitors)}</b></li>`).join('')
+      : '<li><span>لسه مفيش بيانات</span></li>';
+  }
+
+  async function loadStats() {
+    renderStatsMineButton();
+    try {
+      const data = await rest('POST', 'rpc/visit_stats', { body: { p_days: Number($('statsRange').value) } });
+      $('statsMissing').style.display = 'none';
+      const days = data.days || [];
+      const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+      const row = days.find((d) => d.day === today) || { visitors: 0, sessions: 0, pageviews: 0, returning: 0 };
+      const last7 = days.slice(-7).reduce((n, d) => n + d.visitors, 0);
+      $('statCards').innerHTML = [
+        ['زوّار النهارده', row.visitors], ['زيارات النهارده', row.sessions], ['مشاهدات النهارده', row.pageviews],
+        ['رجعوا النهارده أكتر من مرة', row.returning], ['زوّار آخر 7 أيام (مجموع)', last7], ['أشخاص مختلفين في الفترة', data.unique]
+      ].map(([label, value]) => `<div class="stat-card"><b>${esc(value)}</b><span>${esc(label)}</span></div>`).join('');
+
+      const max = Math.max(1, ...days.map((d) => d.visitors));
+      $('statsChart').innerHTML = days.map((d) =>
+        `<div class="bar" style="height:${Math.max(3, Math.round((d.visitors / max) * 100))}%" title="${esc(d.day)}: ${esc(d.visitors)}"></div>`).join('');
+      $('statsChartNote').textContent = days.length ? `من ${days[0].day} إلى ${days[days.length - 1].day} (طول العمود = عدد الزوّار)` : 'لسه مفيش زيارات متسجلة.';
+
+      $('statsRows').innerHTML = days.slice().reverse().map((d) => `
+        <tr><td>${esc(d.day)}</td><td>${esc(d.visitors)}</td><td>${esc(d.sessions)}</td><td>${esc(d.pageviews)}</td>
+        <td>${esc(d.returning)}</td><td>${d.visitors ? Math.round((d.mobile / d.visitors) * 100) : 0}%</td></tr>`).join('');
+      rankList('statsReferrers', data.referrers || [], sourceName);
+      rankList('statsCountries', data.countries || [], countryName);
+      rankList('statsDevices', data.devices || [], deviceName);
+    } catch (err) {
+      $('statsMissing').style.display = /visit_stats|schema cache|not_allowed/i.test(err.message) ? 'block' : 'none';
+      fail(err);
+    }
+  }
+
   /* ---------- integrations ---------- */
 
   function renderIntegrations() {
@@ -1040,6 +1091,12 @@
     'review-remove': (el) => removeReview(el.dataset.id),
     'settings-save': saveSettings,
     'integrations-save': saveIntegrations,
+    'stats-refresh': loadStats,
+    'stats-toggle-mine': () => {
+      if (localStorage.getItem(NOTRACK_KEY) === '1') localStorage.removeItem(NOTRACK_KEY);
+      else localStorage.setItem(NOTRACK_KEY, '1');
+      renderStatsMineButton();
+    },
     'import-start': runImport,
     'cleanup-images': cleanupImages,
     'make-thumbs': makeMissingThumbs
@@ -1052,6 +1109,7 @@
     if (tab) {
       document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b === tab));
       document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === `tab-${tab.dataset.tab}`));
+      if (tab.dataset.tab === 'stats') loadStats();
       return;
     }
     const el = e.target.closest('[data-action]');
@@ -1076,6 +1134,7 @@
     if (field === 'status' || field === 'note') updateOrder(row.dataset.order, { [field]: e.target.value });
   });
   $('orderFilter').addEventListener('change', renderOrders);
+  $('statsRange').addEventListener('change', loadStats);
   $('productFilterCollection').addEventListener('change', renderProducts);
 
   $('colCoverInput').addEventListener('change', async (e) => {
