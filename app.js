@@ -440,7 +440,7 @@
     if (btn) {
       const original = btn.innerHTML;
       btn.classList.add('added');
-      btn.textContent = 'تم ✓';
+      btn.textContent = 'Added ✓';
       setTimeout(() => { btn.classList.remove('added'); btn.innerHTML = original; }, 1200);
     }
   }
@@ -741,6 +741,11 @@
     const ig = safeHttps(catalog.settings.instagram);
     $('footerIgLink').href = ig || '#';
     $('floatIgBtn').href = ig || '#';
+    [['footerTtLink', catalog.settings.tiktok], ['footerFbLink', catalog.settings.facebook]].forEach(([id, url]) => {
+      const link = safeHttps(url);
+      $(id).hidden = !link;
+      if (link) $(id).href = link;
+    });
     $('seeMoreReviewsBtn').href = safeHttps(catalog.settings.reviewsLink) || '#';
   }
 

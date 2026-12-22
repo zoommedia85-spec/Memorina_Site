@@ -756,6 +756,8 @@
     if (!s) return;
     $('setWhatsapp').value = s.whatsapp_number;
     $('setInstagram').value = s.instagram_url;
+    $('setTiktok').value = s.tiktok_url || '';
+    $('setFacebook').value = s.facebook_url || '';
     $('setCurrency').value = s.currency;
     $('setReviewsLink').value = s.reviews_link_url;
   }
@@ -769,6 +771,10 @@
       updated_at: new Date().toISOString()
     };
     if (!/^\d{8,15}$/.test(body.whatsapp_number)) { toast('رقم الواتساب لازم يكون بالكود الدولي، أرقام بس'); return; }
+    const socials = { tiktok_url: $('setTiktok').value.trim(), facebook_url: $('setFacebook').value.trim() };
+    if (Object.values(socials).some((u) => u && !u.startsWith('https://'))) { toast('اللينكات لازم تبدأ بـ https://'); return; }
+    if ('tiktok_url' in state.settings) Object.assign(body, socials);
+    else if (socials.tiktok_url || socials.facebook_url) { toast('شغّل ملف update-socials.sql في Supabase الأول'); return; }
     if ((body.instagram_url && !body.instagram_url.startsWith('https://')) ||
         (body.reviews_link_url && !body.reviews_link_url.startsWith('https://'))) {
       toast('اللينكات لازم تبدأ بـ https://');
